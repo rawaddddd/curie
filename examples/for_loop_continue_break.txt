@@ -1,0 +1,9 @@
+for (var a = 0; a < 15; a = a + 1) {
+    if (a == 5) {
+        continue;
+    }
+    if (a >= 8) {
+        break;
+    }
+    print(a);
+}

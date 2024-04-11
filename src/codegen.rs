@@ -1,0 +1,259 @@
+use std::{collections::{HashMap, HashSet}, fmt::Display};
+
+use crate::{ast::*, instruction::*};
+
+// expressions:
+//     - convert char to int
+//     - convert string and array to u16 pointers and add their contents at the address
+
+pub(crate) struct CodeGen {
+    pub(crate) instructions: Vec<Labeled<Instruction>>,
+    pub(crate) variables: HashSet<String>,  // addresses
+    pub(crate) constants: HashMap<u16, String>,  // constant -> label
+    pub(crate) num_constants: u8,
+    pub(crate) num_temps: u8,  // number of temporary variables currently in use
+    pub(crate) num_loops: u8,
+    pub(crate) loop_stack: Vec<LoopLabels>,
+    pub(crate) num_ifs: u8,
+    pub(crate) next_label: String,
+}
+
+impl CodeGen {
+    pub fn new() -> CodeGen {
+        CodeGen {
+            instructions: vec![],
+            variables: HashSet::new(),
+            constants: HashMap::new(),
+            num_constants: 0,
+            num_temps: 0,
+            num_loops: 0,
+            loop_stack: vec![],
+            num_ifs: 0,
+            next_label: "".into(),
+        }
+    }
+
+    pub fn generate_code(mut self, statements: Vec<Statement>) -> Vec<Labeled<Instruction>> {
+        for statement in statements {
+            self.evaluate_statement(&statement);
+        }
+        self.add_instruction(Instruction::Halt);
+        self.instructions.append(&mut self.variables.into_iter().map(|name| Instruction::DEC(0).labeled(name)).collect());
+        self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
+
+        for temp_num in 0..self.num_temps {
+            self.instructions.push(Instruction::DEC(0).labeled(format!("_Temp{}", temp_num)))
+        }
+        return self.instructions
+        // .into_iter()
+        // .filter(|block| block.content.len() > 0)
+        // .map(|block| {
+        //     let Labeled { label, content: instructions } = block;
+        //     instructions.into_iter()
+        //     .map(|instruction| instruction.into())
+
+        // })
+        // .collect();
+    }
+
+    pub(crate) fn evaluate_statement(&mut self, statement: &Statement) {
+        match statement {
+            Statement::Initialize { name, value } => {
+                self.variables.insert(name.0.clone());
+                self.evaluate_expression(&value);
+                self.add_instruction(Instruction::Store(Operand::Label(name.0.clone())));
+            },
+            Statement::Assign { name, value } => {
+                self.evaluate_expression(&value);
+                self.add_instruction(Instruction::Store(Operand::Label(name.0.clone())));
+            },
+            Statement::Block(block_statements) => {
+                for block_statement in block_statements {
+                    self.evaluate_statement(block_statement)
+                }
+            },
+            Statement::WhileLoop { condition, body, increment } => {
+                let mut loop_labels = self.new_loop();
+                let (expr, skipcond_type, inverted) = condition.normalize();
+                // dbg!(&expr, &skipcond_type, &inverted);
+                self.next_label = loop_labels.loop_start.clone();
+                self.evaluate_expression(&expr);
+                self.add_instruction(Instruction::Skipcond(skipcond_type));
+                if inverted {
+                    self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_cont.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_end.clone())));
+                } else {
+                    self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_end.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_cont.clone())));
+                }
+                // continue must jump to the increment in a for loop instead of the start like in a while loop
+                // so we check if the while loop was generated from a for loop based on its body's pattern
+
+                if let None = increment {
+                    loop_labels.loop_increment = None;  // while loop so no increment
+                }
+                self.loop_stack.push(loop_labels.clone());
+                self.next_label = loop_labels.loop_cont.clone();
+                self.evaluate_statement(body);
+                if let Some(increment) = increment {
+                    self.next_label = loop_labels.loop_increment.unwrap();
+                    self.evaluate_statement(increment);
+                }
+                self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_start.clone())));
+                self.next_label = loop_labels.loop_end.clone();  // TODO for when i add breaks
+                self.loop_stack.pop();
+            },
+            Statement::Continue => {
+                if self.loop_stack.is_empty() {
+                    panic!("Continue statement outside loop");
+                }
+                let LoopLabels { loop_start, loop_increment, .. } = self.loop_stack.last().unwrap();
+                let continue_label = if let Some(loop_increment) = loop_increment {
+                    loop_increment
+                } else {
+                    loop_start
+                };
+                self.add_instruction(Instruction::Jump(Operand::Label(continue_label.clone())));
+            },
+            Statement::Break => {
+                if self.loop_stack.is_empty() {
+                    panic!("Break statement outside loop");
+                }
+                let LoopLabels { loop_end, .. } = self.loop_stack.last().unwrap();
+                self.add_instruction(Instruction::Jump(Operand::Label(loop_end.clone())));
+            },
+            Statement::If { condition, body, else_branch } => {
+                let (then_branch, mut else_branch_label, if_end) = self.new_if();
+                let (expr, skipcond_type, inverted) = condition.normalize();
+                self.evaluate_expression(&expr);
+                self.add_instruction(Instruction::Skipcond(skipcond_type));
+                if let None = else_branch {
+                    else_branch_label = if_end.clone();
+                }
+                if inverted {
+                    self.add_instruction(Instruction::Jump(Operand::Label(then_branch.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(else_branch_label.clone())));
+                } else {
+                    self.add_instruction(Instruction::Jump(Operand::Label(else_branch_label.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(then_branch.clone())));
+                }
+                self.next_label = then_branch;
+                self.evaluate_statement(body);
+                self.add_instruction(Instruction::Jump(Operand::Label(if_end.clone())));
+                if let Some(else_branch) = else_branch {
+                    self.next_label = else_branch_label;
+                    self.evaluate_statement(else_branch);
+                    self.add_instruction(Instruction::Jump(Operand::Label(if_end.clone())));
+                }
+                self.next_label = if_end;  // TODO Fix issue with overlapping labels with while loops
+            },
+            Statement::Print(expression) => {
+                self.evaluate_expression(expression);
+                self.add_instruction(Instruction::Output);
+            },
+        }
+    }
+
+    pub(crate) fn evaluate_expression(&mut self, expression: &Expr) {
+        match expression {
+            Expr::Literal(value) => {
+                let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
+                    Literal::Char(c) => c.clone() as u16,
+                    Literal::Integer(int) => int.clone() as u16,
+                };
+                let label = match self.constants.get(&value) {
+                    Some(label) => label.clone(),
+                    None => self.new_constant(value),
+                };
+                self.add_instruction(Instruction::Load(Operand::Label(label)));
+            },
+            Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(name.0.clone()))),
+            Expr::IndexedArray { array, index } => {
+                self.evaluate_expression(array);
+                let label = self.save_accumulator_to_temp();
+                self.evaluate_expression(index);
+                self.add_instruction(Instruction::Store(Operand::Label(label.clone())));
+                self.add_instruction(Instruction::LoadI(Operand::Label(label)));
+            },
+            Expr::Input => {
+                self.add_instruction(Instruction::Input);
+            },
+            Expr::Unary { operation, expr } => {
+                self.evaluate_expression(expr);
+                let label = self.save_accumulator_to_temp();
+                match operation {
+                    UnaryOperation::Negate => {
+                        self.add_instruction(Instruction::Subt(Operand::Label(label.clone())));
+                        self.add_instruction(Instruction::Subt(Operand::Label(label)));
+                    },
+                    UnaryOperation::Dereference => {
+                        self.add_instruction(Instruction::LoadI(Operand::Label(label)));
+                    },
+                }
+            },
+            Expr::Binary { left, operation, right } => {
+                self.evaluate_expression(right);  // evaluate then store in a temporary address
+                let label = self.save_accumulator_to_temp();
+                self.evaluate_expression(left);
+                match operation {
+                    BinaryOperation::Plus => self.add_instruction(Instruction::Add(Operand::Label(label))),
+                    BinaryOperation::Minus => self.add_instruction(Instruction::Subt(Operand::Label(label)))
+                }
+            },
+        }
+    }
+
+    pub(crate) fn add_instruction(&mut self, instruction: Instruction) {
+        self.instructions.push(instruction.labeled(self.next_label.clone()));
+        self.next_label = "".into();
+    }
+
+    pub(crate) fn save_accumulator_to_temp(&mut self) -> String {
+        let label = format!("_Temp{}", self.num_temps);
+        self.add_instruction(Instruction::Store(Operand::Label(label.clone())));
+        self.num_temps += 1;
+        return label;
+    }
+
+    pub(crate) fn new_constant(&mut self, value: u16) -> String {
+        let label = format!("_Const{}", self.num_constants);
+        self.constants.insert(value, label.clone());
+        self.num_constants += 1;
+        return label;
+    }
+
+    pub(crate) fn new_loop(&mut self) -> LoopLabels {
+        let loop_start = format!("_LoopStart{}", self.num_loops);
+        let loop_cont = format!("_LoopCont{}", self.num_loops);
+        let loop_increment = Some(format!("_LoopIncrement{}", self.num_loops));
+        let loop_end = format!("_LoopEnd{}", self.num_loops);
+
+        self.num_loops += 1;
+
+        return LoopLabels { loop_start, loop_cont, loop_increment, loop_end };
+    }
+
+    pub(crate) fn new_if(&mut self) -> (String, String, String) {
+        let then_branch = format!("_Then{}", self.num_ifs);
+        let else_branch = format!("_Else{}", self.num_ifs);
+        let if_end = format!("_IfEnd{}", self.num_ifs);
+
+        self.num_ifs += 1;
+
+        return (then_branch, else_branch, if_end);
+    }
+}
+
+impl Display for CodeGen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.instructions.iter().map(|i| format!("{}", i)).collect::<Vec<String>>().join("\n"))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LoopLabels {
+    pub(crate) loop_start: String,
+    pub(crate) loop_cont: String,
+    pub(crate) loop_increment: Option<String>,
+    pub(crate) loop_end: String,
+}

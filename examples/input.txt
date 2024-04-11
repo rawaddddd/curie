@@ -1,0 +1,5 @@
+var a = input();
+var b = input();
+var c = input();
+var ans = a + b + c;
+print(ans);
