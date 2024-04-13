@@ -65,9 +65,9 @@ pub(crate) enum ComparisonOperator {
     GtEq,
 }
 
-#[derive(Clone, Eq, PartialEq, Hash, Debug)]
+#[derive(Clone, Debug)]
 pub enum Literal {
-    // Array(Vec<Expr>),
+    Array(Vec<Expr>),
     // String(String),
     Char(char),
     Integer(i16),

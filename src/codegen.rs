@@ -11,6 +11,8 @@ pub(crate) struct CodeGen {
     pub(crate) variables: HashSet<String>,  // addresses
     pub(crate) constants: HashMap<u16, String>,  // constant -> label
     pub(crate) num_constants: u8,
+    pub(crate) arrays: Vec<Vec<Labeled<Instruction>>>,
+    pub(crate) num_arrays: u8,
     pub(crate) num_temps: u8,  // number of temporary variables currently in use
     pub(crate) num_loops: u8,
     pub(crate) loop_stack: Vec<LoopLabels>,
@@ -25,6 +27,8 @@ impl CodeGen {
             variables: HashSet::new(),
             constants: HashMap::new(),
             num_constants: 0,
+            arrays: vec![],
+            num_arrays: 0,
             num_temps: 0,
             num_loops: 0,
             loop_stack: vec![],
@@ -40,6 +44,7 @@ impl CodeGen {
         self.add_instruction(Instruction::Halt);
         self.instructions.append(&mut self.variables.into_iter().map(|name| Instruction::DEC(0).labeled(name)).collect());
         self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
+        self.instructions.append(&mut self.arrays.into_iter().flatten().collect());
 
         for temp_num in 0..self.num_temps {
             self.instructions.push(Instruction::DEC(0).labeled(format!("_Temp{}", temp_num)))
@@ -157,13 +162,38 @@ impl CodeGen {
     pub(crate) fn evaluate_expression(&mut self, expression: &Expr) {
         match expression {
             Expr::Literal(value) => {
-                let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
-                    Literal::Char(c) => c.clone() as u16,
-                    Literal::Integer(int) => int.clone() as u16,
-                };
-                let label = match self.constants.get(&value) {
-                    Some(label) => label.clone(),
-                    None => self.new_constant(value),
+                let label = match value {
+                    Literal::Array(array) => {
+                        assert!(array.len() > 0, "Cannot initialize array with 0 elements");
+                        let mut array_memory = vec![];
+                        // initialize array elements and add them to memory vec
+                        let array_label = self.new_array();
+                        for (index, element) in array.iter().enumerate() {
+                            self.evaluate_expression(element);
+                            let element_label = format!("{}_Element{:0>4}", array_label, index);
+                            self.add_instruction(Instruction::Store(Operand::Label(element_label.clone())));
+                            array_memory.push(Instruction::DEC(0).labeled(element_label));
+                        }
+                        // create pointer
+                        let array_first_element_label = format!("{}_Element{:0>4}", array_label, 0);
+                        let array_ptr_label = format!("{}_Ptr", array_label);
+                        array_memory.push(Instruction::ADR(Operand::Label(array_first_element_label)).labeled(array_ptr_label.clone()));
+                        // add array to memory
+                        self.arrays.push(array_memory);
+                        // return pointer label
+                        array_ptr_label
+                    },
+                    value @ (Literal::Char(_) | Literal::Integer(_)) => {
+                        let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
+                            Literal::Char(c) => c.clone() as u16,
+                            Literal::Integer(int) => int.clone() as u16,
+                            _ => unreachable!(),
+                        };
+                        match self.constants.get(&value) {
+                            Some(label) => label.clone(),
+                            None => self.new_constant(value),
+                        }
+                    },
                 };
                 self.add_instruction(Instruction::Load(Operand::Label(label)));
             },
@@ -219,6 +249,12 @@ impl CodeGen {
         let label = format!("_Const{}", self.num_constants);
         self.constants.insert(value, label.clone());
         self.num_constants += 1;
+        return label;
+    }
+
+    pub(crate) fn new_array(&mut self) -> String {
+        let label = format!("_Array{}", self.num_arrays);
+        self.num_arrays += 1;
         return label;
     }
 

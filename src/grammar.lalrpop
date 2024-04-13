@@ -82,14 +82,14 @@ ComparisonOperator: ComparisonOperator = {
 Identifier: Identifier = r"[a-zA-Z]([_a-zA-Z0-9]*)" => Identifier::new(<>);
 
 Literal: Literal = {
-    // ArrayLiteral => Literal::Array(<>),
-    // StringLiteral => Literal::String(<>),
+    ArrayLiteral => Literal::Array(<>),
+    StringLiteral => Literal::Array(<>),
     CharacterLiteral => Literal::Char(<>),
     IntegerLiteral => Literal::Integer(<>),
 }
 
 ArrayLiteral: Vec<Expr> = "[" <Comma<Expr>> "]";
-StringLiteral: String = <string:r#"\"(\\.|[^"\\])*\""#> => string[1..string.len() - 1].into();
+StringLiteral: Vec<Expr> = <string:r#"\"(\\.|[^"\\])*\""#> => string[1..string.len() - 1].chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
 CharacterLiteral: char = r"'.'" => <>.chars().nth(1).unwrap();
 IntegerLiteral: i16 = {
     r"[+-]?\d+" => i16::from_str(<>).unwrap()
