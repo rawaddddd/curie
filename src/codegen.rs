@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, HashSet}, fmt::Display};
+use std::{collections::HashMap, fmt::Display};
 
 use crate::{ast::*, instruction::*};
 
@@ -8,7 +8,7 @@ use crate::{ast::*, instruction::*};
 
 pub(crate) struct CodeGen {
     pub(crate) instructions: Vec<Labeled<Instruction>>,
-    pub(crate) variables: HashSet<String>,  // addresses
+    pub(crate) variables: HashMap<String, u16>,  // variable name -> initialized value (usually 0 unless the variable is initialized to a literal)
     pub(crate) constants: HashMap<u16, String>,  // constant -> label
     pub(crate) num_constants: u8,
     pub(crate) arrays: Vec<Vec<Labeled<Instruction>>>,
@@ -24,7 +24,7 @@ impl CodeGen {
     pub fn new() -> CodeGen {
         CodeGen {
             instructions: vec![],
-            variables: HashSet::new(),
+            variables: HashMap::new(),
             constants: HashMap::new(),
             num_constants: 0,
             arrays: vec![],
@@ -42,7 +42,7 @@ impl CodeGen {
             self.evaluate_statement(&statement);
         }
         self.add_instruction(Instruction::Halt);
-        self.instructions.append(&mut self.variables.into_iter().map(|name| Instruction::DEC(0).labeled(name)).collect());
+        self.instructions.append(&mut self.variables.into_iter().map(|(name, value)| Instruction::DEC(value).labeled(name)).collect());
         self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
         self.instructions.append(&mut self.arrays.into_iter().flatten().collect());
 
@@ -64,9 +64,19 @@ impl CodeGen {
     pub(crate) fn evaluate_statement(&mut self, statement: &Statement) {
         match statement {
             Statement::Initialize { name, value } => {
-                self.variables.insert(name.0.clone());
-                self.evaluate_expression(&value);
-                self.add_instruction(Instruction::Store(Operand::Label(name.0.clone())));
+                'a: {
+                    if let Expr::Literal(value) = value {
+                        if let Ok(value) = value.clone().try_into() {
+                            if self.loop_stack.is_empty() {
+                                self.variables.insert(name.0.clone(), value);
+                                break 'a;
+                            }
+                        }
+                    }
+                    self.variables.insert(name.0.clone(), 0);
+                    self.evaluate_expression(&value);
+                    self.add_instruction(Instruction::Store(Operand::Label(name.0.clone())));
+                }
             },
             Statement::Assign { name, value } => {
                 self.evaluate_expression(&value);
@@ -169,10 +179,20 @@ impl CodeGen {
                         // initialize array elements and add them to memory vec
                         let array_label = self.new_array();
                         for (index, element) in array.iter().enumerate() {
-                            self.evaluate_expression(element);
                             let element_label = format!("{}_Element{:0>4}", array_label, index);
-                            self.add_instruction(Instruction::Store(Operand::Label(element_label.clone())));
-                            array_memory.push(Instruction::DEC(0).labeled(element_label));
+                            'a: {
+                                if let Expr::Literal(element) = element {
+                                    if let Ok(value) = element.clone().try_into() {
+                                        if self.loop_stack.is_empty() {
+                                            array_memory.push(Instruction::DEC(value).labeled(element_label));
+                                            break 'a;
+                                        }
+                                    }
+                                }
+                                self.evaluate_expression(element);
+                                self.add_instruction(Instruction::Store(Operand::Label(element_label.clone())));
+                                array_memory.push(Instruction::DEC(0).labeled(element_label));
+                            }
                         }
                         // create pointer
                         let array_first_element_label = format!("{}_Element{:0>4}", array_label, 0);

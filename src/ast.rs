@@ -73,6 +73,18 @@ pub enum Literal {
     Integer(i16),
 }
 
+impl TryFrom<Literal> for u16 {
+    type Error = String;
+
+    fn try_from(value: Literal) -> Result<Self, Self::Error> {
+        match value {
+            Literal::Array(_) => Err("Cannot convert array literal to u16".into()),
+            Literal::Char(char) => Ok(char as u16),
+            Literal::Integer(int) =>  Ok(int as u16),
+        }
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Hash, Debug)]
 pub struct Identifier(pub String);
 
