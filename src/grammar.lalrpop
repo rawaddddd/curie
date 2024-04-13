@@ -21,7 +21,7 @@ Term: Expr = {
     Identifier => Expr::Variable(<>),
     "input()" => Expr::Input,
     "(" <expr:Expr> ")" => expr,
-    <array:Term> "[" <index:Expr> "]" => Expr::IndexedArray { array: Box::new(array), index: Box::new(index) },
+    <array:Term> "[" <index:Expr> "]" => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(Expr::Binary { left: Box::new(array), operation: BinaryOperation::Plus, right: Box::new(index) }) },
 }
 
 pub Statement: Statement = {

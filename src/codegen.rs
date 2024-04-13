@@ -218,13 +218,6 @@ impl CodeGen {
                 self.add_instruction(Instruction::Load(Operand::Label(label)));
             },
             Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(name.0.clone()))),
-            Expr::IndexedArray { array, index } => {
-                self.evaluate_expression(array);
-                let label = self.save_accumulator_to_temp();
-                self.evaluate_expression(index);
-                self.add_instruction(Instruction::Store(Operand::Label(label.clone())));
-                self.add_instruction(Instruction::LoadI(Operand::Label(label)));
-            },
             Expr::Input => {
                 self.add_instruction(Instruction::Input);
             },

@@ -12,11 +12,11 @@ pub enum Statement {
     Print(Expr),
 }
 
+// may need to add array indexing back when i implement type checking
 #[derive(Clone, Debug)]
 pub enum Expr {
     Literal(Literal),
     Variable(Identifier),
-    IndexedArray { array: Box<Expr>, index: Box<Expr> },
     Input,
     Unary { operation: UnaryOperation, expr: Box<Expr> },
     Binary { left: Box<Expr>, operation: BinaryOperation, right: Box<Expr> },
