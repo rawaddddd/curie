@@ -49,7 +49,16 @@ StatementNoSemicolon: Statement = {
 }
 
 Initialize: Statement = "var" <name:Identifier> "=" <value:Expr> => Statement::Initialize { name, value };
-Assign: Statement = <name:Identifier> "=" <value:Expr> => Statement::Assign { name, value };
+Assign: Statement = <target:AssignTarget> "=" <value:Expr> => Statement::Assign { target, value };
+
+AssignTarget: Expr = {
+    #[precedence(level="0")]
+    Identifier => Expr::Variable(<>),
+    <array:AssignTarget> "[" <index:Expr> "]" => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(Expr::Binary { left: Box::new(array), operation: BinaryOperation::Plus, right: Box::new(index) }) },
+    #[precedence(level="1")]
+    "*" <Term> => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(<>) },
+}
+
 Block: Statement = "{" <Statement*> "}" => Statement::Block(<>);
 Continue: Statement = "continue" => Statement::Continue;
 Break: Statement = "break" => Statement::Break;

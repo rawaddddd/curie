@@ -3,7 +3,7 @@ use super::instruction::SkipcondType;
 #[derive(Clone, Debug)]
 pub enum Statement {
     Initialize { name: Identifier, value: Expr },
-    Assign { name: Identifier, value: Expr },
+    Assign { target: Expr, value: Expr },
     Block(Vec<Statement>),
     WhileLoop { condition: Comparison, body: Box<Statement>, increment: Option<Box<Statement>> },
     Continue,
