@@ -1,0 +1,6 @@
+var a = 0x7FFF;
+var b = 0b11010;
+var c = 10;
+print(a);
+print(b);
+print(c);

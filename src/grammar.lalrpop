@@ -101,7 +101,9 @@ ArrayLiteral: Vec<Expr> = "[" <Comma<Expr>> "]";
 StringLiteral: Vec<Expr> = <string:r#"\"(\\.|[^"\\])*\""#> => string[1..string.len() - 1].chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
 CharacterLiteral: char = r"'.'" => <>.chars().nth(1).unwrap();
 IntegerLiteral: i16 = {
-    r"[+-]?\d+" => i16::from_str(<>).unwrap()
+    r"[+-]?\d+" => i16::from_str(<>).unwrap(),
+    r"0(?:b|B)(0|1){1, 16}" => i16::from_str_radix(&<>[2..], 2).unwrap(),
+    r"0(?:x|X)([a-fA-F0-9]){1, 4}" => u16::from_str_radix(&<>[2..], 16).unwrap() as i16,
 };
 
 Comma<T>: Vec<T> = {
