@@ -13,6 +13,7 @@ pub(crate) struct CodeGen {
     pub(crate) num_constants: u8,
     pub(crate) arrays: Vec<Vec<Labeled<Instruction>>>,
     pub(crate) num_arrays: u8,
+    pub(crate) most_temps_needed_at_once : u8,
     pub(crate) num_temps: u8,  // number of temporary variables currently in use
     pub(crate) num_loops: u8,
     pub(crate) loop_stack: Vec<LoopLabels>,
@@ -29,6 +30,7 @@ impl CodeGen {
             num_constants: 0,
             arrays: vec![],
             num_arrays: 0,
+            most_temps_needed_at_once: 0,
             num_temps: 0,
             num_loops: 0,
             loop_stack: vec![],
@@ -46,7 +48,7 @@ impl CodeGen {
         self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
         self.instructions.append(&mut self.arrays.into_iter().flatten().collect());
 
-        for temp_num in 0..self.num_temps {
+        for temp_num in 0..self.most_temps_needed_at_once {
             self.instructions.push(Instruction::DEC(0).labeled(format!("_Temp{}", temp_num)))
         }
         return self.instructions
@@ -233,6 +235,7 @@ impl CodeGen {
                         self.add_instruction(Instruction::LoadI(Operand::Label(Rc::new(RefCell::new(label)))));
                     },
                 }
+                self.free_temp();
             },
             Expr::Binary { left, operation, right } => {
                 self.evaluate_expression(right);  // evaluate then store in a temporary address
@@ -242,6 +245,7 @@ impl CodeGen {
                     BinaryOperation::Plus => self.add_instruction(Instruction::Add(Operand::Label(Rc::new(RefCell::new(label))))),
                     BinaryOperation::Minus => self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label)))))
                 }
+                self.free_temp();
             },
         }
     }
@@ -268,6 +272,11 @@ impl CodeGen {
         self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(label.clone())))));
         self.num_temps += 1;
         return label;
+    }
+
+    pub(crate) fn free_temp(&mut self) {
+        self.most_temps_needed_at_once = std::cmp::max(self.most_temps_needed_at_once, self.num_temps);
+        self.num_temps -= 1;
     }
 
     pub(crate) fn new_constant(&mut self, value: u16) -> String {
