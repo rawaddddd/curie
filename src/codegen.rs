@@ -174,49 +174,7 @@ impl CodeGen {
     pub(crate) fn evaluate_expression(&mut self, expression: &Expr) {
         match expression {
             Expr::Literal(value) => {
-                let label = match value {
-                    Literal::Array(array) => {
-                        assert!(array.len() > 0, "Cannot initialize array with 0 elements");
-                        let mut array_memory = vec![];
-                        // initialize array elements and add them to memory vec
-                        let array_label = self.new_array();
-                        for (index, element) in array.iter().enumerate() {
-                            let element_label = format!("{}_Element{:0>4}", array_label, index);
-                            'a: {
-                                if let Expr::Literal(element) = element {
-                                    if let Ok(value) = element.clone().try_into() {
-                                        if self.loop_stack.is_empty() {
-                                            array_memory.push(Instruction::DEC(value).labeled(element_label));
-                                            break 'a;
-                                        }
-                                    }
-                                }
-                                self.evaluate_expression(element);
-                                self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(element_label.clone())))));
-                                array_memory.push(Instruction::DEC(0).labeled(element_label));
-                            }
-                        }
-                        // create pointer
-                        let array_first_element_label = format!("{}_Element{:0>4}", array_label, 0);
-                        let array_ptr_label = format!("{}_Ptr", array_label);
-                        array_memory.push(Instruction::ADR(Operand::Label(Rc::new(RefCell::new(array_first_element_label)))).labeled(array_ptr_label.clone()));
-                        // add array to memory
-                        self.arrays.push(array_memory);
-                        // return pointer label
-                        array_ptr_label
-                    },
-                    value @ (Literal::Char(_) | Literal::Integer(_)) => {
-                        let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
-                            Literal::Char(c) => c.clone() as u16,
-                            Literal::Integer(int) => int.clone() as u16,
-                            _ => unreachable!(),
-                        };
-                        match self.constants.get(&value) {
-                            Some(label) => label.clone(),
-                            None => self.new_constant(value),
-                        }
-                    },
-                };
+                let label = self.evaluate_literal(value);
                 self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(label)))));
             },
             Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(name.0.clone()))))),
@@ -238,16 +196,72 @@ impl CodeGen {
                 self.free_temp();
             },
             Expr::Binary { left, operation, right } => {
-                self.evaluate_expression(right);  // evaluate then store in a temporary address
-                let label = self.save_accumulator_to_temp();
+                let (label, used_temp) = if let Expr::Variable(ref name) = **right {
+                    (name.0.clone(), false)
+                } else if let Expr::Literal(ref literal) = **right {
+                    (self.evaluate_literal(literal), false)
+                } else {
+                    self.evaluate_expression(right);  // evaluate then store in a temporary address
+                    let label = self.save_accumulator_to_temp();
+                    (label, true)
+                };
                 self.evaluate_expression(left);
                 match operation {
                     BinaryOperation::Plus => self.add_instruction(Instruction::Add(Operand::Label(Rc::new(RefCell::new(label))))),
                     BinaryOperation::Minus => self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label)))))
                 }
-                self.free_temp();
+                if used_temp {
+                    self.free_temp();
+                }
             },
         }
+    }
+
+    fn evaluate_literal(&mut self, value: &Literal) -> String {
+        let label = match value {
+            Literal::Array(array) => {
+                assert!(array.len() > 0, "Cannot initialize array with 0 elements");
+                let mut array_memory = vec![];
+                // initialize array elements and add them to memory vec
+                let array_label = self.new_array();
+                for (index, element) in array.iter().enumerate() {
+                    let element_label = format!("{}_Element{:0>4}", array_label, index);
+                    'a: {
+                        if let Expr::Literal(element) = element {
+                            if let Ok(value) = element.clone().try_into() {
+                                if self.loop_stack.is_empty() {
+                                    array_memory.push(Instruction::DEC(value).labeled(element_label));
+                                    break 'a;
+                                }
+                            }
+                        }
+                        self.evaluate_expression(element);
+                        self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(element_label.clone())))));
+                        array_memory.push(Instruction::DEC(0).labeled(element_label));
+                    }
+                }
+                // create pointer
+                let array_first_element_label = format!("{}_Element{:0>4}", array_label, 0);
+                let array_ptr_label = format!("{}_Ptr", array_label);
+                array_memory.push(Instruction::ADR(Operand::Label(Rc::new(RefCell::new(array_first_element_label)))).labeled(array_ptr_label.clone()));
+                // add array to memory
+                self.arrays.push(array_memory);
+                // return pointer label
+                array_ptr_label
+            },
+            value @ (Literal::Char(_) | Literal::Integer(_)) => {
+                let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
+                    Literal::Char(c) => c.clone() as u16,
+                    Literal::Integer(int) => int.clone() as u16,
+                    _ => unreachable!(),
+                };
+                match self.constants.get(&value) {
+                    Some(label) => label.clone(),
+                    None => self.new_constant(value),
+                }
+            },
+        };
+        label
     }
 
     pub(crate) fn update_next_label(&mut self, label: Rc<RefCell<String>>) {
