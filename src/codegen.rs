@@ -182,18 +182,26 @@ impl CodeGen {
                 self.add_instruction(Instruction::Input);
             },
             Expr::Unary { operation, expr } => {
-                self.evaluate_expression(expr);
-                let label = self.save_accumulator_to_temp();
+                let (label, used_temp) = if let Expr::Variable(ref name) = **expr {
+                    (name.0.clone(), false)
+                } else if let Expr::Literal(ref literal) = **expr {
+                    (self.evaluate_literal(literal), false)
+                } else {
+                    self.evaluate_expression(expr);  // evaluate then store in a temporary address
+                    (self.save_accumulator_to_temp(), true)
+                };
                 match operation {
                     UnaryOperation::Negate => {
-                        self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label.clone())))));
+                        self.add_instruction(Instruction::Clear);
                         self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label)))));
                     },
                     UnaryOperation::Dereference => {
                         self.add_instruction(Instruction::LoadI(Operand::Label(Rc::new(RefCell::new(label)))));
                     },
                 }
-                self.free_temp();
+                if used_temp {
+                    self.free_temp();
+                }
             },
             Expr::Binary { left, operation, right } => {
                 let (label, used_temp) = if let Expr::Variable(ref name) = **right {
@@ -202,8 +210,7 @@ impl CodeGen {
                     (self.evaluate_literal(literal), false)
                 } else {
                     self.evaluate_expression(right);  // evaluate then store in a temporary address
-                    let label = self.save_accumulator_to_temp();
-                    (label, true)
+                    (self.save_accumulator_to_temp(), true)
                 };
                 self.evaluate_expression(left);
                 match operation {
