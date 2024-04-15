@@ -1,4 +1,4 @@
-use std::fmt::Display;
+use std::{cell::RefCell, fmt::Display, rc::Rc};
 
 #[derive(Debug)]
 pub(crate) enum Instruction {
@@ -26,7 +26,7 @@ pub(crate) enum Instruction {
 
 impl Instruction {
     pub fn labeled(self, label: String) -> Labeled<Instruction> {
-        Labeled { label, content: self }
+        Labeled { label: Rc::new(RefCell::new(label)), content: self }
     }
 }
 
@@ -58,14 +58,14 @@ impl Display for Instruction {
 
 #[derive(Debug)]
 pub(crate) enum Operand {
-    Label(String),
+    Label(Rc<RefCell<String>>),
     Explicit(u16),  // only 12 bits are used
 }
 
 impl Display for Operand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Operand::Label(label) => f.write_str(label),
+            Operand::Label(label) => f.write_str(&*label.borrow()),
             Operand::Explicit(value) => write!(f, "{:04X}", value),
         }
     }
@@ -90,23 +90,23 @@ impl Display for SkipcondType {
 
 #[derive(Debug)]
 pub(crate) struct Labeled<T> {
-    pub(crate) label: String,
+    pub(crate) label: Rc<RefCell<String>>,
     pub(crate) content: T,
 }
 
 impl<T> From<T> for Labeled<T> {
     fn from(value: T) -> Self {
-        Labeled { label: "".into(), content: value }
+        Labeled { label: Rc::new(RefCell::new("".into())), content: value }
     }
 }
 
 impl<T> Display for Labeled<T>
 where T: Display {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.label.is_empty() {
+        if self.label.borrow().is_empty() {
             write!(f, "{}", self.content)
         } else {
-            write!(f, "{}, {}", self.label, self.content)
+            write!(f, "{}, {}", &*self.label.borrow(), self.content)
         }
     }
 }

@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt::Display};
+use std::{cell::RefCell, collections::HashMap, fmt::Display, rc::Rc};
 
 use crate::{ast::*, instruction::*};
 
@@ -17,7 +17,7 @@ pub(crate) struct CodeGen {
     pub(crate) num_loops: u8,
     pub(crate) loop_stack: Vec<LoopLabels>,
     pub(crate) num_ifs: u8,
-    pub(crate) next_label: String,
+    pub(crate) next_label: Option<Rc<RefCell<String>>>,
 }
 
 impl CodeGen {
@@ -33,7 +33,7 @@ impl CodeGen {
             num_loops: 0,
             loop_stack: vec![],
             num_ifs: 0,
-            next_label: "".into(),
+            next_label: None,
         }
     }
 
@@ -75,12 +75,12 @@ impl CodeGen {
                     }
                     self.variables.insert(name.0.clone(), 0);
                     self.evaluate_expression(&value);
-                    self.add_instruction(Instruction::Store(Operand::Label(name.0.clone())));
+                    self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(name.0.clone())))));
                 }
             },
             Statement::Assign { name, value } => {
                 self.evaluate_expression(&value);
-                self.add_instruction(Instruction::Store(Operand::Label(name.0.clone())));
+                self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(name.0.clone())))));
             },
             Statement::Block(block_statements) => {
                 for block_statement in block_statements {
@@ -91,7 +91,7 @@ impl CodeGen {
                 let mut loop_labels = self.new_loop();
                 let (expr, skipcond_type, inverted) = condition.normalize();
                 // dbg!(&expr, &skipcond_type, &inverted);
-                self.next_label = loop_labels.loop_start.clone();
+                self.update_next_label(loop_labels.loop_start.clone());
                 self.evaluate_expression(&expr);
                 self.add_instruction(Instruction::Skipcond(skipcond_type));
                 if inverted {
@@ -108,14 +108,14 @@ impl CodeGen {
                     loop_labels.loop_increment = None;  // while loop so no increment
                 }
                 self.loop_stack.push(loop_labels.clone());
-                self.next_label = loop_labels.loop_cont.clone();
+                self.update_next_label(loop_labels.loop_cont.clone());
                 self.evaluate_statement(body);
                 if let Some(increment) = increment {
-                    self.next_label = loop_labels.loop_increment.unwrap();
+                    self.update_next_label(loop_labels.loop_increment.unwrap());
                     self.evaluate_statement(increment);
                 }
-                self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_start.clone())));
-                self.next_label = loop_labels.loop_end.clone();  // TODO for when i add breaks
+                self.add_instruction(Instruction::Jump(Operand::Label(loop_labels.loop_start)));
+                self.update_next_label(loop_labels.loop_end.clone());  // TODO for when i add breaks
                 self.loop_stack.pop();
             },
             Statement::Continue => {
@@ -146,21 +146,21 @@ impl CodeGen {
                     else_branch_label = if_end.clone();
                 }
                 if inverted {
-                    self.add_instruction(Instruction::Jump(Operand::Label(then_branch.clone())));
-                    self.add_instruction(Instruction::Jump(Operand::Label(else_branch_label.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(then_branch.clone())))));
+                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(else_branch_label.clone())))));
                 } else {
-                    self.add_instruction(Instruction::Jump(Operand::Label(else_branch_label.clone())));
-                    self.add_instruction(Instruction::Jump(Operand::Label(then_branch.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(else_branch_label.clone())))));
+                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(then_branch.clone())))));
                 }
-                self.next_label = then_branch;
+                self.update_next_label(Rc::new(RefCell::new(then_branch)));
                 self.evaluate_statement(body);
-                self.add_instruction(Instruction::Jump(Operand::Label(if_end.clone())));
+                self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(if_end.clone())))));
                 if let Some(else_branch) = else_branch {
-                    self.next_label = else_branch_label;
+                    self.update_next_label(Rc::new(RefCell::new(else_branch_label)));
                     self.evaluate_statement(else_branch);
-                    self.add_instruction(Instruction::Jump(Operand::Label(if_end.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(if_end.clone())))));
                 }
-                self.next_label = if_end;  // TODO Fix issue with overlapping labels with while loops
+                self.update_next_label(Rc::new(RefCell::new(if_end)));  // TODO Fix issue with overlapping labels with while loops
             },
             Statement::Print(expression) => {
                 self.evaluate_expression(expression);
@@ -190,14 +190,14 @@ impl CodeGen {
                                     }
                                 }
                                 self.evaluate_expression(element);
-                                self.add_instruction(Instruction::Store(Operand::Label(element_label.clone())));
+                                self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(element_label.clone())))));
                                 array_memory.push(Instruction::DEC(0).labeled(element_label));
                             }
                         }
                         // create pointer
                         let array_first_element_label = format!("{}_Element{:0>4}", array_label, 0);
                         let array_ptr_label = format!("{}_Ptr", array_label);
-                        array_memory.push(Instruction::ADR(Operand::Label(array_first_element_label)).labeled(array_ptr_label.clone()));
+                        array_memory.push(Instruction::ADR(Operand::Label(Rc::new(RefCell::new(array_first_element_label)))).labeled(array_ptr_label.clone()));
                         // add array to memory
                         self.arrays.push(array_memory);
                         // return pointer label
@@ -215,9 +215,9 @@ impl CodeGen {
                         }
                     },
                 };
-                self.add_instruction(Instruction::Load(Operand::Label(label)));
+                self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(label)))));
             },
-            Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(name.0.clone()))),
+            Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(name.0.clone()))))),
             Expr::Input => {
                 self.add_instruction(Instruction::Input);
             },
@@ -226,11 +226,11 @@ impl CodeGen {
                 let label = self.save_accumulator_to_temp();
                 match operation {
                     UnaryOperation::Negate => {
-                        self.add_instruction(Instruction::Subt(Operand::Label(label.clone())));
-                        self.add_instruction(Instruction::Subt(Operand::Label(label)));
+                        self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label.clone())))));
+                        self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label)))));
                     },
                     UnaryOperation::Dereference => {
-                        self.add_instruction(Instruction::LoadI(Operand::Label(label)));
+                        self.add_instruction(Instruction::LoadI(Operand::Label(Rc::new(RefCell::new(label)))));
                     },
                 }
             },
@@ -239,21 +239,33 @@ impl CodeGen {
                 let label = self.save_accumulator_to_temp();
                 self.evaluate_expression(left);
                 match operation {
-                    BinaryOperation::Plus => self.add_instruction(Instruction::Add(Operand::Label(label))),
-                    BinaryOperation::Minus => self.add_instruction(Instruction::Subt(Operand::Label(label)))
+                    BinaryOperation::Plus => self.add_instruction(Instruction::Add(Operand::Label(Rc::new(RefCell::new(label))))),
+                    BinaryOperation::Minus => self.add_instruction(Instruction::Subt(Operand::Label(Rc::new(RefCell::new(label)))))
                 }
             },
         }
     }
 
+    pub(crate) fn update_next_label(&mut self, label: Rc<RefCell<String>>) {
+        if let Some(next_label) = &self.next_label {
+            next_label.replace(label.borrow().clone());
+        };
+        self.next_label = Some(label);
+    }
+
     pub(crate) fn add_instruction(&mut self, instruction: Instruction) {
-        self.instructions.push(instruction.labeled(self.next_label.clone()));
-        self.next_label = "".into();
+        match &self.next_label {
+            Some(next_label) => self.instructions.push(instruction.labeled(next_label.borrow().clone())),
+            None => self.instructions.push(instruction.into()),
+        };
+        self.next_label = None;
+        // self.instructions.push(instruction.labeled(self.next_label.clone().map(|inner| inner.borrow().clone()).unwrap_or("".into())));
+        // self.update_next_label(Rc::new(RefCell::new("".into())));
     }
 
     pub(crate) fn save_accumulator_to_temp(&mut self) -> String {
         let label = format!("_Temp{}", self.num_temps);
-        self.add_instruction(Instruction::Store(Operand::Label(label.clone())));
+        self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(label.clone())))));
         self.num_temps += 1;
         return label;
     }
@@ -272,10 +284,10 @@ impl CodeGen {
     }
 
     pub(crate) fn new_loop(&mut self) -> LoopLabels {
-        let loop_start = format!("_LoopStart{}", self.num_loops);
-        let loop_cont = format!("_LoopCont{}", self.num_loops);
-        let loop_increment = Some(format!("_LoopIncrement{}", self.num_loops));
-        let loop_end = format!("_LoopEnd{}", self.num_loops);
+        let loop_start = Rc::new(RefCell::new(format!("_LoopStart{}", self.num_loops)));
+        let loop_cont = Rc::new(RefCell::new(format!("_LoopCont{}", self.num_loops)));
+        let loop_increment = Some(Rc::new(RefCell::new(format!("_LoopIncrement{}", self.num_loops))));
+        let loop_end = Rc::new(RefCell::new(format!("_LoopEnd{}", self.num_loops)));
 
         self.num_loops += 1;
 
@@ -301,8 +313,8 @@ impl Display for CodeGen {
 
 #[derive(Clone, Debug)]
 pub(crate) struct LoopLabels {
-    pub(crate) loop_start: String,
-    pub(crate) loop_cont: String,
-    pub(crate) loop_increment: Option<String>,
-    pub(crate) loop_end: String,
+    pub(crate) loop_start: Rc<RefCell<String>>,
+    pub(crate) loop_cont: Rc<RefCell<String>>,
+    pub(crate) loop_increment: Option<Rc<RefCell<String>>>,
+    pub(crate) loop_end: Rc<RefCell<String>>,
 }
