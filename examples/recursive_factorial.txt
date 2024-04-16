@@ -1,0 +1,47 @@
+var call_stack = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+var call_stack_pointer = 0;
+var context_stack = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+var context_stack_pointer = 0;
+
+fn multiply(num_1, num_2) {
+    if (num_1 == 0) {
+        return 0;
+    }
+    if (num_2 == 0) {
+        return 0;
+    }
+    if (num_2 < 0) {
+        num_1 = -num_1;
+        num_2 = -num_2;
+    }
+    var result = 0;
+    for (var i = 0; i < num_2; i = i + 1) {
+        result = result + num_1;
+    }
+    return result;
+}
+
+fn factorial(num) {
+    if (num < 3) {
+        return num;
+    }
+    call_stack[call_stack_pointer] = factorial;
+    call_stack_pointer = call_stack_pointer + 1;
+    context_stack[context_stack_pointer] = num;
+    context_stack_pointer = context_stack_pointer + 1;
+
+    var result = factorial(num - 1);
+
+    call_stack_pointer = call_stack_pointer - 1;
+    context_stack_pointer = context_stack_pointer - 1;
+    factorial = call_stack[call_stack_pointer];
+    return multiply(result, context_stack[context_stack_pointer]);
+}
+
+print(factorial(1));
+print(factorial(2));
+print(factorial(3));
+print(factorial(4));
+print(factorial(5));
+print(factorial(6));
+print(factorial(7));

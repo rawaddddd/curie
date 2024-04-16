@@ -9,6 +9,8 @@ pub enum Statement {
     Break,
     If { condition: Comparison, body: Box<Statement>, else_branch: Option<Box<Statement>> },
     Print(Expr),
+    Function { name: Identifier, parameters: Vec<Identifier>, body: Box<Statement> },
+    Return(Option<Expr>),
     Expression(Expr),
 }
 
@@ -18,6 +20,7 @@ pub enum Expr {
     Literal(Literal),
     Variable(Identifier),
     Input,
+    Call { name: Identifier, arguments: Vec<Expr> },
     Unary { operation: UnaryOperation, expr: Box<Expr> },
     Binary { left: Box<Expr>, operation: BinaryOperation, right: Box<Expr> },
     Assign { target: Box<Expr>, value: Box<Expr> },

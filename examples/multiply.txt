@@ -1,0 +1,24 @@
+fn multiply(num_1, num_2) {
+    if (num_1 == 0) {
+        return 0;
+    }
+    if (num_2 == 0) {
+        return 0;
+    }
+    if (num_2 < 0) {
+        num_1 = -num_1;
+        num_2 = -num_2;
+    }
+    var result = 0;
+    for (var i = 0; i < num_2; i = i + 1) {
+        result = result + num_1;
+    }
+    return result;
+}
+
+print(multiply(2, 3));
+var a = multiply(4, -5);
+var b = multiply(8, 7);
+print(a);
+print(b);
+print(multiply(a, b));

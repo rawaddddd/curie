@@ -1,0 +1,9 @@
+fn add_5(num) {
+    return num + 5;
+}
+
+var a = 5;
+print(a);
+a = add_5(a);
+print(a);
+print(add_5(add_5(add_5(add_5(a)))));

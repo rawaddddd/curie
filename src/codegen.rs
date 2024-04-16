@@ -10,6 +10,8 @@ pub(crate) struct CodeGen {
     pub(crate) instructions: Vec<Labeled<Instruction>>,
     pub(crate) variables: HashMap<String, i16>,  // variable name -> initialized value (usually 0 unless the variable is initialized to a literal)
     pub(crate) constants: HashMap<i16, String>,  // constant -> label
+    pub(crate) defined_functions: HashMap<Identifier, (Vec<Identifier>, Box<Statement>)>,  // function name -> (parameters, body)
+    pub(crate) current_function: Option<(String, String)>,
     pub(crate) num_constants: u8,
     pub(crate) arrays: Vec<Vec<Labeled<Instruction>>>,
     pub(crate) num_arrays: u8,
@@ -27,6 +29,8 @@ impl CodeGen {
             instructions: vec![],
             variables: HashMap::new(),
             constants: HashMap::new(),
+            defined_functions: HashMap::new(),
+            current_function: None,
             num_constants: 0,
             arrays: vec![],
             num_arrays: 0,
@@ -44,6 +48,19 @@ impl CodeGen {
             self.evaluate_statement(&statement);
         }
         self.add_instruction(Instruction::Halt);
+
+        for (name, (parameters, body)) in self.defined_functions.clone() {
+            let result_name = format!("_{}_result", name.0);
+            self.current_function = Some((name.0.clone(), result_name.clone()));
+            for parameter in parameters {
+                self.instructions.push(Instruction::DEC(0).labeled(parameter.0.clone()));
+            }
+            self.instructions.push(Instruction::DEC(0).labeled(result_name));  // TODO remove this if the function returns nothing when a type checker is added
+            self.instructions.push(Instruction::HEX(0).labeled(name.0.clone()));
+            self.evaluate_statement(&body);
+            self.add_instruction(Instruction::JumpI(Operand::Label(Rc::new(RefCell::new(name.0.clone())))));
+        }
+
         self.instructions.append(&mut self.variables.into_iter().map(|(name, value)| Instruction::DEC(value).labeled(name)).collect());
         self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
         self.instructions.append(&mut self.arrays.into_iter().flatten().collect());
@@ -51,6 +68,7 @@ impl CodeGen {
         for temp_num in 0..self.most_temps_needed_at_once {
             self.instructions.push(Instruction::DEC(0).labeled(format!("_Temp{}", temp_num)))
         }
+
         return self.instructions
         // .into_iter()
         // .filter(|block| block.content.len() > 0)
@@ -69,7 +87,7 @@ impl CodeGen {
                 'a: {
                     if let Expr::Literal(value) = value {
                         if let Ok(value) = value.clone().try_into() {
-                            if self.loop_stack.is_empty() {
+                            if self.loop_stack.is_empty() && self.current_function.is_none() {
                                 self.variables.insert(name.0.clone(), value);
                                 break 'a;
                             }
@@ -164,9 +182,24 @@ impl CodeGen {
                 self.evaluate_expression(expression);
                 self.add_instruction(Instruction::Output);
             },
+            Statement::Function { name, parameters, body } => {
+                if let Some(_) = self.defined_functions.insert(name.clone(), (parameters.clone(), body.clone())) {
+                    panic!("Function {} is already defined", name.0);
+                }
+            },
+            Statement::Return(expression) => {
+                let Some((function_name, result_name)) = self.current_function.clone() else {
+                    panic!("Cannot return outside of function body");
+                };
+                if let Some(expression) = expression {
+                    self.evaluate_expression(expression);
+                    self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(result_name)))));
+                }
+                self.add_instruction(Instruction::JumpI(Operand::Label(Rc::new(RefCell::new(function_name)))));
+            }
             Statement::Expression(expression) => {
                 self.evaluate_expression(expression);
-            }
+            },
         }
     }
 
@@ -179,6 +212,18 @@ impl CodeGen {
             Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(name.0.clone()))))),
             Expr::Input => {
                 self.add_instruction(Instruction::Input);
+            },
+            Expr::Call { name, arguments } => {
+                let (parameters, _) = self.defined_functions.get(name).expect(&format!("{} is undefined", name.0)).clone();
+                if parameters.len() != arguments.len() {
+                    panic!("Argument number mismatch");
+                }
+                for (parameter, value) in parameters.iter().zip(arguments) {
+                    self.evaluate_expression(value);
+                    self.instructions.push(Instruction::Store(Operand::Label(Rc::new(RefCell::new(parameter.0.clone())))).into());
+                }
+                self.instructions.push(Instruction::JnS(Operand::Label(Rc::new(RefCell::new(name.0.clone())))).into());
+                self.instructions.push(Instruction::Load(Operand::Label(Rc::new(RefCell::new(format!("_{}_result", name.0.clone()))))).into());
             },
             Expr::Unary { operation, expr } => {
                 let (label, used_temp) = if let Expr::Variable(ref name) = **expr {
@@ -259,7 +304,7 @@ impl CodeGen {
                     'a: {
                         if let Expr::Literal(element) = element {
                             if let Ok(value) = element.clone().try_into() {
-                                if self.loop_stack.is_empty() {
+                                if self.loop_stack.is_empty() && self.current_function.is_none() {
                                     array_memory.push(Instruction::DEC(value).labeled(element_label));
                                     break 'a;
                                 }

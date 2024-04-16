@@ -1,0 +1,7 @@
+fn print_array(array, length) {
+    for (var i = 0; i < length; i = i + 1) {
+        print(array[i]);
+    }
+}
+
+print_array([1, 2, 3, 4, 5], 4);

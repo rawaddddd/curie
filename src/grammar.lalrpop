@@ -7,20 +7,24 @@ pub Program: Vec<Statement> = <Declaration*>;
 
 Declaration: Statement = {
     VariableDeclaration,
+    FunctionDeclaration,
     Statement,
 }
 
 VariableDeclaration: Statement = "var" <name:Identifier> "=" <value:Expr> ";" => Statement::Initialize { name, value };
 
+FunctionDeclaration: Statement = "fn" <name:Identifier> "(" <parameters:Comma<Identifier>> ")" <body:Block> => Statement::Function { name, parameters, body: Box::new(body) };
+
 pub Statement: Statement = {
     <Expr> ";" => Statement::Expression(<>),
     Block,
-    <Continue>,
-    <Break>,
+    Continue,
+    Break,
+    Return,
     WhileLoop,
     ForLoop,
     If,
-    <Print>,
+    Print,
 }
 
 pub Expr: Expr = {
@@ -40,6 +44,7 @@ Term: Expr = {
     Literal => Expr::Literal(<>),
     Identifier => Expr::Variable(<>),
     "input()" => Expr::Input,
+    <name:Identifier> "(" <arguments:Comma<Expr>> ")" => Expr::Call { name, arguments },
     "(" <expr:Expr> ")" => expr,
     <array:Term> "[" <index:Expr> "]" => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(Expr::Binary { left: Box::new(array), operation: BinaryOperation::Plus, right: Box::new(index) }) },
 }
@@ -47,6 +52,7 @@ Term: Expr = {
 Block: Statement = "{" <Declaration*> "}" => Statement::Block(<>);
 Continue: Statement = "continue" ";" => Statement::Continue;
 Break: Statement = "break" ";" => Statement::Break;
+Return: Statement = "return" <Expr?> ";" => Statement::Return(<>);
 WhileLoop: Statement = "while" "(" <condition:Comparison> ")" <body:Block> => Statement::WhileLoop { condition, body: Box::new(body), increment: None };
 ForLoop: Statement = "for" "(" <initializer:VariableDeclaration> <condition:Comparison> ";" <increment:Expr> ")" <body:Block> => Statement::Block(vec![initializer, Statement::WhileLoop { condition, body: Box::new(body), increment: Some(Box::new(Statement::Expression(increment))) }]);
 If: Statement = "if" "(" <condition:Comparison> ")" <body:Block> <else_ifs:(("else if" "(" <Comparison> ")" <Block>)*)> <else_branch:("else" <Block>)?> => {
