@@ -18,7 +18,7 @@ pub(crate) enum Instruction {
     Output,
     Halt,
 
-    DEC(u16),
+    DEC(i16),
     HEX(u16),
     OCT(u16),
     ADR(Operand),
@@ -49,8 +49,8 @@ impl Display for Instruction {
             Instruction::Output => write!(f, "Output"),
             Instruction::Halt => write!(f, "Halt"),
             Instruction::DEC(operand) => write!(f, "DEC {}", operand),
-            Instruction::HEX(operand) => write!(f, "HEX {}", operand),
-            Instruction::OCT(operand) => write!(f, "OCT {}", operand),
+            Instruction::HEX(operand) => write!(f, "HEX {:04X}", operand),
+            Instruction::OCT(operand) => write!(f, "OCT {:04o}", operand),
             Instruction::ADR(operand) => write!(f, "ADR {}", operand),
         }
     }

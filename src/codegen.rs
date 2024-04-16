@@ -8,8 +8,8 @@ use crate::{ast::*, instruction::*};
 
 pub(crate) struct CodeGen {
     pub(crate) instructions: Vec<Labeled<Instruction>>,
-    pub(crate) variables: HashMap<String, u16>,  // variable name -> initialized value (usually 0 unless the variable is initialized to a literal)
-    pub(crate) constants: HashMap<u16, String>,  // constant -> label
+    pub(crate) variables: HashMap<String, i16>,  // variable name -> initialized value (usually 0 unless the variable is initialized to a literal)
+    pub(crate) constants: HashMap<i16, String>,  // constant -> label
     pub(crate) num_constants: u8,
     pub(crate) arrays: Vec<Vec<Labeled<Instruction>>>,
     pub(crate) num_arrays: u8,
@@ -281,8 +281,8 @@ impl CodeGen {
             },
             value @ (Literal::Char(_) | Literal::Integer(_)) => {
                 let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
-                    Literal::Char(c) => c.clone() as u16,
-                    Literal::Integer(int) => int.clone() as u16,
+                    Literal::Char(c) => c.clone() as i16,
+                    Literal::Integer(int) => int.clone(),
                     _ => unreachable!(),
                 };
                 match self.constants.get(&value) {
@@ -323,7 +323,7 @@ impl CodeGen {
         self.num_temps -= 1;
     }
 
-    pub(crate) fn new_constant(&mut self, value: u16) -> String {
+    pub(crate) fn new_constant(&mut self, value: i16) -> String {
         let label = format!("_Const{}", self.num_constants);
         self.constants.insert(value, label.clone());
         self.num_constants += 1;
