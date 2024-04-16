@@ -3,7 +3,25 @@ use crate::ast::*;
 
 grammar;
 
-pub Program: Vec<Statement> = <Statement*>;
+pub Program: Vec<Statement> = <Declaration*>;
+
+Declaration: Statement = {
+    VariableDeclaration,
+    Statement,
+}
+
+VariableDeclaration: Statement = "var" <name:Identifier> "=" <value:Expr> ";" => Statement::Initialize { name, value };
+
+pub Statement: Statement = {
+    <Expr> ";" => Statement::Expression(<>),
+    Block,
+    <Continue>,
+    <Break>,
+    WhileLoop,
+    ForLoop,
+    If,
+    <Print>,
+}
 
 pub Expr: Expr = {
     #[precedence(level="0")]
@@ -14,6 +32,8 @@ pub Expr: Expr = {
     #[precedence(level="2")] #[assoc(side="left")]
     <l:Expr> "+" <r:Expr> => Expr::Binary { left: Box::new(l), operation: BinaryOperation::Plus, right: Box::new(r) },
     <l:Expr> "-" <r:Expr> => Expr::Binary { left: Box::new(l), operation: BinaryOperation::Minus, right: Box::new(r) },
+    #[precedence(level="3")] #[assoc(side="right")]
+    <target:Expr> "=" <value:Expr> => Expr::Assign { target: Box::new(target), value: Box::new(value) },
 }
 
 Term: Expr = {
@@ -24,46 +44,11 @@ Term: Expr = {
     <array:Term> "[" <index:Expr> "]" => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(Expr::Binary { left: Box::new(array), operation: BinaryOperation::Plus, right: Box::new(index) }) },
 }
 
-pub Statement: Statement = {
-    <Initialize> ";",
-    <Assign> ";",
-    Block,
-    <Continue> ";",
-    <Break> ";",
-    WhileLoop,
-    ForLoop,
-    If,
-    <Print> ";",
-}
-
-StatementNoSemicolon: Statement = {
-    Initialize,
-    Assign,
-    Block,
-    Continue,
-    Break,
-    WhileLoop,
-    ForLoop,
-    If,
-    Print,
-}
-
-Initialize: Statement = "var" <name:Identifier> "=" <value:Expr> => Statement::Initialize { name, value };
-Assign: Statement = <target:AssignTarget> "=" <value:Expr> => Statement::Assign { target, value };
-
-AssignTarget: Expr = {
-    #[precedence(level="0")]
-    Identifier => Expr::Variable(<>),
-    <array:AssignTarget> "[" <index:Expr> "]" => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(Expr::Binary { left: Box::new(array), operation: BinaryOperation::Plus, right: Box::new(index) }) },
-    #[precedence(level="1")]
-    "*" <Term> => Expr::Unary { operation: UnaryOperation::Dereference , expr: Box::new(<>) },
-}
-
-Block: Statement = "{" <Statement*> "}" => Statement::Block(<>);
-Continue: Statement = "continue" => Statement::Continue;
-Break: Statement = "break" => Statement::Break;
+Block: Statement = "{" <Declaration*> "}" => Statement::Block(<>);
+Continue: Statement = "continue" ";" => Statement::Continue;
+Break: Statement = "break" ";" => Statement::Break;
 WhileLoop: Statement = "while" "(" <condition:Comparison> ")" <body:Block> => Statement::WhileLoop { condition, body: Box::new(body), increment: None };
-ForLoop: Statement = "for" "(" <initializer:StatementNoSemicolon> ";" <condition:Comparison> ";" <increment:StatementNoSemicolon> ")" <body:Block> => Statement::Block(vec![initializer, Statement::WhileLoop { condition, body: Box::new(body), increment: Some(Box::new(increment)) }]);
+ForLoop: Statement = "for" "(" <initializer:VariableDeclaration> <condition:Comparison> ";" <increment:Expr> ")" <body:Block> => Statement::Block(vec![initializer, Statement::WhileLoop { condition, body: Box::new(body), increment: Some(Box::new(Statement::Expression(increment))) }]);
 If: Statement = "if" "(" <condition:Comparison> ")" <body:Block> <else_ifs:(("else if" "(" <Comparison> ")" <Block>)*)> <else_branch:("else" <Block>)?> => {
     let mut last_else = else_branch;
 
@@ -76,10 +61,9 @@ If: Statement = "if" "(" <condition:Comparison> ")" <body:Block> <else_ifs:(("el
 
     Statement::If { condition, body: Box::new(body), else_branch: last_else.map(|s| Box::new(s)) }
 };
-Print: Statement = "print(" <Expr> ")" => Statement::Print(<>);
+Print: Statement = "print(" <Expr> ")" ";" => Statement::Print(<>);
 
 Comparison: Comparison = <left:Expr> <comparison_operator:ComparisonOperator> <right:Expr> => Comparison { left, comparison_operator, right };
-
 ComparisonOperator: ComparisonOperator = {
     "==" => ComparisonOperator::Eq,
     "<" => ComparisonOperator::Lt,

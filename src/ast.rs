@@ -3,13 +3,13 @@ use super::instruction::SkipcondType;
 #[derive(Clone, Debug)]
 pub enum Statement {
     Initialize { name: Identifier, value: Expr },
-    Assign { target: Expr, value: Expr },
     Block(Vec<Statement>),
     WhileLoop { condition: Comparison, body: Box<Statement>, increment: Option<Box<Statement>> },
     Continue,
     Break,
     If { condition: Comparison, body: Box<Statement>, else_branch: Option<Box<Statement>> },
     Print(Expr),
+    Expression(Expr),
 }
 
 // may need to add array indexing back when i implement type checking
@@ -20,6 +20,7 @@ pub enum Expr {
     Input,
     Unary { operation: UnaryOperation, expr: Box<Expr> },
     Binary { left: Box<Expr>, operation: BinaryOperation, right: Box<Expr> },
+    Assign { target: Box<Expr>, value: Box<Expr> },
 }
 
 #[derive(Clone, Debug)]

@@ -80,30 +80,6 @@ impl CodeGen {
                     self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(name.0.clone())))));
                 }
             },
-            Statement::Assign { target, value } => {
-                match target {
-                    Expr::Variable(name) => {
-                        self.evaluate_expression(&value);
-                        self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(name.0.clone())))))
-                    },
-                    Expr::Unary { operation: UnaryOperation::Dereference, expr } => {
-                        let (label, used_temp) = if let Expr::Variable(ref name) = **expr {
-                            (name.0.clone(), false)
-                        } else if let Expr::Literal(ref literal) = **expr {
-                            (self.evaluate_literal(literal), false)
-                        } else {
-                            self.evaluate_expression(expr);  // evaluate then store in a temporary address
-                            (self.save_accumulator_to_temp(), true)
-                        };  // TODO find a way to stop repeating this snippet (currently in Statement::Assign, Expr::Unary, Expr::Binary)
-                        self.evaluate_expression(&value);
-                        self.add_instruction(Instruction::StoreI(Operand::Label(Rc::new(RefCell::new(label)))));
-                        if used_temp {
-                            self.free_temp();
-                        }
-                    },
-                    expr => unreachable!("Cannot assign to {:?}, this should be checked in the parser", expr),  // would be cool if there was a way to do this with a unique type instead of this
-                }
-            },
             Statement::Block(block_statements) => {
                 for block_statement in block_statements {
                     self.evaluate_statement(block_statement)
@@ -188,6 +164,9 @@ impl CodeGen {
                 self.evaluate_expression(expression);
                 self.add_instruction(Instruction::Output);
             },
+            Statement::Expression(expression) => {
+                self.evaluate_expression(expression);
+            }
         }
     }
 
@@ -239,6 +218,30 @@ impl CodeGen {
                 }
                 if used_temp {
                     self.free_temp();
+                }
+            },
+            Expr::Assign { target, value } => {
+                match &**target {
+                    Expr::Variable(name) => {
+                        self.evaluate_expression(&value);
+                        self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(name.0.clone())))))
+                    },
+                    Expr::Unary { operation: UnaryOperation::Dereference, expr } => {
+                        let (label, used_temp) = if let Expr::Variable(ref name) = **expr {
+                            (name.0.clone(), false)
+                        } else if let Expr::Literal(ref literal) = **expr {
+                            (self.evaluate_literal(literal), false)
+                        } else {
+                            self.evaluate_expression(expr);  // evaluate then store in a temporary address
+                            (self.save_accumulator_to_temp(), true)
+                        };  // TODO find a way to stop repeating this snippet (currently in Statement::Assign, Expr::Unary, Expr::Binary)
+                        self.evaluate_expression(&value);
+                        self.add_instruction(Instruction::StoreI(Operand::Label(Rc::new(RefCell::new(label)))));
+                        if used_temp {
+                            self.free_temp();
+                        }
+                    },
+                    expr => panic!("Cannot assign to {:?}", expr),  // would be cool if there was a way to do this with a unique type instead of this
                 }
             },
         }
