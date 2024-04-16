@@ -82,7 +82,11 @@ Literal: Literal = {
 }
 
 ArrayLiteral: Vec<Expr> = "[" <Comma<Expr>> "]";
-StringLiteral: Vec<Expr> = <string:r#"\"(\\.|[^"\\])*\""#> => string[1..string.len() - 1].chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
+StringLiteral: Vec<Expr> = <string:r#"\"(\\.|[^"\\])*\""#> => {
+    let mut string: Vec<_> = string[1..string.len() - 1].chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
+    string.push(Expr::Literal(Literal::Integer(0)));
+    string
+};
 CharacterLiteral: char = r"'.'" => <>.chars().nth(1).unwrap();
 IntegerLiteral: i16 = {
     r"[+-]?\d+" => i16::from_str(<>).unwrap(),
