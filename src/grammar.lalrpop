@@ -38,6 +38,8 @@ pub Expr: Expr = {
     <l:Expr> "-" <r:Expr> => Expr::Binary { left: Box::new(l), operation: BinaryOperation::Minus, right: Box::new(r) },
     #[precedence(level="3")] #[assoc(side="right")]
     <target:Expr> "=" <value:Expr> => Expr::Assign { target: Box::new(target), value: Box::new(value) },
+    <target:Expr> "+=" <value:Expr> => Expr::Assign { target: Box::new(target.clone()), value: Box::new(Expr::Binary { left: Box::new(target), operation: BinaryOperation::Plus, right: Box::new(value) }) },
+    <target:Expr> "-=" <value:Expr> => Expr::Assign { target: Box::new(target.clone()), value: Box::new(Expr::Binary { left: Box::new(target), operation: BinaryOperation::Minus, right: Box::new(value) }) },
 }
 
 Term: Expr = {
@@ -87,7 +89,10 @@ Literal: Literal = {
     IntegerLiteral => Literal::Integer(<>),
 }
 
-ArrayLiteral: Vec<Expr> = "[" <Comma<Expr>> "]";
+ArrayLiteral: Vec<Expr> = {
+    "[" <Comma<Expr>> "]",
+    "[" <element:Expr> ";" <size:IntegerLiteral> "]" => vec![element; usize::try_from(size).unwrap()],
+}
 StringLiteral: Vec<Expr> = <string:r#"\"(\\.|[^"\\])*\""#> => {
     let mut string: Vec<_> = string[1..string.len() - 1].chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
     string.push(Expr::Literal(Literal::Integer(0)));
