@@ -4,6 +4,7 @@ use lalrpop_util::lalrpop_mod;
 lalrpop_mod!(pub grammar);
 
 mod ast;
+mod resolver;
 mod instruction;
 mod codegen;
 
@@ -19,7 +20,11 @@ fn main() {
     let source_code = std::fs::read_to_string(args.path).expect("Error occurred while reading file.");
 
     let program_parser = grammar::ProgramParser::new();
-    let ast = program_parser.parse(&source_code).unwrap();
+    let mut ast = program_parser.parse(&source_code).unwrap();
+
+    dbg!(&ast);
+
+    resolver::Resolver::new().resolve(&mut ast);
 
     dbg!(&ast);
 
