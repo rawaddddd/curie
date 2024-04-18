@@ -21,20 +21,31 @@ fn multiply(num_1, num_2) {
     return result;
 }
 
+/*
+    Recursive factorial function
+    Does not work past 7! because of overflow
+*/
 fn factorial(num) {
     if (num < 3) {
         return num;
     }
+
+    // save to call stack
     call_stack[call_stack_pointer] = factorial;
     call_stack_pointer = call_stack_pointer + 1;
+
+    // save context
     context_stack[context_stack_pointer] = num;
     context_stack_pointer = context_stack_pointer + 1;
 
     var result = factorial(num - 1);
 
+    // get callee from call stack
     call_stack_pointer = call_stack_pointer - 1;
-    context_stack_pointer = context_stack_pointer - 1;
     factorial = call_stack[call_stack_pointer];
+
+    // get context from context stack
+    context_stack_pointer = context_stack_pointer - 1;
     return multiply(result, context_stack[context_stack_pointer]);
 }
 
