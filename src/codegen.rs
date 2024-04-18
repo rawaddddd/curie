@@ -162,21 +162,21 @@ impl CodeGen {
                     else_branch_label = if_end.clone();
                 }
                 if inverted {
-                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(then_branch.clone())))));
-                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(else_branch_label.clone())))));
+                    self.add_instruction(Instruction::Jump(Operand::Label(then_branch.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(else_branch_label.clone())));
                 } else {
-                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(else_branch_label.clone())))));
-                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(then_branch.clone())))));
+                    self.add_instruction(Instruction::Jump(Operand::Label(else_branch_label.clone())));
+                    self.add_instruction(Instruction::Jump(Operand::Label(then_branch.clone())));
                 }
-                self.update_next_label(Rc::new(RefCell::new(then_branch)));
+                self.update_next_label(then_branch);
                 self.evaluate_statement(body);
-                self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(if_end.clone())))));
+                self.add_instruction(Instruction::Jump(Operand::Label(if_end.clone())));
                 if let Some(else_branch) = else_branch {
-                    self.update_next_label(Rc::new(RefCell::new(else_branch_label)));
+                    self.update_next_label(else_branch_label);
                     self.evaluate_statement(else_branch);
-                    self.add_instruction(Instruction::Jump(Operand::Label(Rc::new(RefCell::new(if_end.clone())))));
+                    self.add_instruction(Instruction::Jump(Operand::Label(if_end.clone())));
                 }
-                self.update_next_label(Rc::new(RefCell::new(if_end)));  // TODO Fix issue with overlapping labels with while loops
+                self.update_next_label(if_end);
             },
             Statement::Print(expression) => {
                 self.evaluate_expression(expression);
@@ -392,10 +392,10 @@ impl CodeGen {
         return LoopLabels { loop_start, loop_cont, loop_increment, loop_end };
     }
 
-    pub(crate) fn new_if(&mut self) -> (String, String, String) {
-        let then_branch = format!("_Then{}", self.num_ifs);
-        let else_branch = format!("_Else{}", self.num_ifs);
-        let if_end = format!("_IfEnd{}", self.num_ifs);
+    pub(crate) fn new_if(&mut self) -> (Rc<RefCell<String>>, Rc<RefCell<String>>, Rc<RefCell<String>>) {
+        let then_branch = Rc::new(RefCell::new(format!("_Then{}", self.num_ifs)));
+        let else_branch = Rc::new(RefCell::new(format!("_Else{}", self.num_ifs)));
+        let if_end = Rc::new(RefCell::new(format!("_IfEnd{}", self.num_ifs)));
 
         self.num_ifs += 1;
 
