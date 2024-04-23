@@ -49,7 +49,14 @@ impl CodeGen {
         }
         self.add_instruction(Instruction::Halt);
 
+        for temp_num in 0..self.most_temps_needed_at_once {
+            self.instructions.push(Instruction::DEC(0).labeled(format!("_Temp{}", temp_num)))
+        }
+
         for (name, (parameters, body)) in self.defined_functions.clone() {
+            self.num_temps = 0;
+            self.most_temps_needed_at_once = 0;
+
             let result_name = format!("_{}_result", name.0);
             self.current_function = Some((name.0.clone(), result_name.clone()));
             for parameter in parameters {
@@ -59,15 +66,15 @@ impl CodeGen {
             self.instructions.push(Instruction::HEX(0).labeled(name.0.clone()));
             self.evaluate_statement(&body);
             self.add_instruction(Instruction::JumpI(Operand::Label(Rc::new(RefCell::new(name.0.clone())))));
+
+            for temp_num in 0..self.most_temps_needed_at_once {
+                self.instructions.push(Instruction::DEC(0).labeled(format!("_{}Temp{}", name.0, temp_num)))
+            }
         }
 
         self.instructions.append(&mut self.variables.into_iter().map(|(name, value)| Instruction::DEC(value).labeled(name)).collect());
         self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
         self.instructions.append(&mut self.arrays.into_iter().flatten().collect());
-
-        for temp_num in 0..self.most_temps_needed_at_once {
-            self.instructions.push(Instruction::DEC(0).labeled(format!("_Temp{}", temp_num)))
-        }
 
         return self.instructions
         // .into_iter()
@@ -357,7 +364,7 @@ impl CodeGen {
     }
 
     pub(crate) fn save_accumulator_to_temp(&mut self) -> String {
-        let label = format!("_Temp{}", self.num_temps);
+        let label = format!("_{}Temp{}", self.current_function.clone().map(|(name, _)| name).unwrap_or_default(), self.num_temps);
         self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(label.clone())))));
         self.num_temps += 1;
         return label;
