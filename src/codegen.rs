@@ -8,7 +8,7 @@ use crate::{ast::*, instruction::*};
 
 pub(crate) struct CodeGen {
     pub(crate) instructions: Vec<Labeled<Instruction>>,
-    pub(crate) variables: HashMap<String, i16>,  // variable name -> initialized value (usually 0 unless the variable is initialized to a literal)
+    pub(crate) variables: Vec<Labeled<Instruction>>,  // variable name -> initialized value (usually 0 unless the variable is initialized to a literal)
     pub(crate) constants: HashMap<i16, String>,  // constant -> label
     pub(crate) defined_functions: HashMap<Identifier, (Vec<Identifier>, Box<Statement>)>,  // function name -> (parameters, body)
     pub(crate) current_function: Option<(String, String)>,
@@ -27,7 +27,7 @@ impl CodeGen {
     pub fn new() -> CodeGen {
         CodeGen {
             instructions: vec![],
-            variables: HashMap::new(),
+            variables: vec![],
             constants: HashMap::new(),
             defined_functions: HashMap::new(),
             current_function: None,
@@ -72,7 +72,7 @@ impl CodeGen {
             }
         }
 
-        self.instructions.append(&mut self.variables.into_iter().map(|(name, value)| Instruction::DEC(value).labeled(name)).collect());
+        self.instructions.append(&mut self.variables);
         self.instructions.append(&mut self.constants.into_iter().map(|(constant, label)| Instruction::DEC(constant).labeled(label)).collect());
         self.instructions.append(&mut self.arrays.into_iter().flatten().collect());
 
@@ -92,15 +92,14 @@ impl CodeGen {
         match statement {
             Statement::Initialize { name, value } => {
                 'a: {
-                    if let Expr::Literal(value) = value {
-                        if let Ok(value) = value.clone().try_into() {
-                            if self.loop_stack.is_empty() && self.current_function.is_none() {
-                                self.variables.insert(name.0.clone(), value);
-                                break 'a;
-                            }
+                    if self.loop_stack.is_empty() && self.current_function.is_none() {
+                        if let Expr::Literal(value) = value {
+                            let value = self.evaluate_literal(value);
+                            self.variables.push(value.content.labeled(name.0.clone()));
+                            break 'a;
                         }
                     }
-                    self.variables.insert(name.0.clone(), 0);
+                    self.variables.push(Instruction::DEC(0).labeled(name.0.clone()));
                     self.evaluate_expression(&value);
                     self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(name.0.clone())))));
                 }
@@ -213,8 +212,8 @@ impl CodeGen {
     pub(crate) fn evaluate_expression(&mut self, expression: &Expr) {
         match expression {
             Expr::Literal(value) => {
-                let label = self.evaluate_literal(value);
-                self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(label)))));
+                let literal_instruction = self.evaluate_literal(value);
+                self.add_instruction(Instruction::Load(Operand::Label(literal_instruction.label)));
             },
             Expr::Variable(name) => self.add_instruction(Instruction::Load(Operand::Label(Rc::new(RefCell::new(name.0.clone()))))),
             Expr::Input => {
@@ -236,7 +235,7 @@ impl CodeGen {
                 let (label, used_temp) = if let Expr::Variable(ref name) = **expr {
                     (name.0.clone(), false)
                 } else if let Expr::Literal(ref literal) = **expr {
-                    (self.evaluate_literal(literal), false)
+                    (self.evaluate_literal(literal).label.borrow().clone(), false)
                 } else {
                     self.evaluate_expression(expr);  // evaluate then store in a temporary address
                     (self.save_accumulator_to_temp(), true)
@@ -258,7 +257,7 @@ impl CodeGen {
                 let (label, used_temp) = if let Expr::Variable(ref name) = **right {
                     (name.0.clone(), false)
                 } else if let Expr::Literal(ref literal) = **right {
-                    (self.evaluate_literal(literal), false)
+                    (self.evaluate_literal(literal).label.borrow().clone(), false)
                 } else {
                     self.evaluate_expression(right);  // evaluate then store in a temporary address
                     (self.save_accumulator_to_temp(), true)
@@ -282,7 +281,7 @@ impl CodeGen {
                         let (label, used_temp) = if let Expr::Variable(ref name) = **expr {
                             (name.0.clone(), false)
                         } else if let Expr::Literal(ref literal) = **expr {
-                            (self.evaluate_literal(literal), false)
+                            (self.evaluate_literal(literal).label.borrow().clone(), false)
                         } else {
                             self.evaluate_expression(expr);  // evaluate then store in a temporary address
                             (self.save_accumulator_to_temp(), true)
@@ -299,8 +298,8 @@ impl CodeGen {
         }
     }
 
-    fn evaluate_literal(&mut self, value: &Literal) -> String {
-        let label = match value {
+    fn evaluate_literal(&mut self, value: &Literal) -> Labeled<Instruction> {
+        let instruction = match value {
             Literal::Array(array) => {
                 assert!(array.len() > 0, "Cannot initialize array with 0 elements");
                 let mut array_memory = vec![];
@@ -310,12 +309,9 @@ impl CodeGen {
                     let element_label = format!("{}_Element{:0>4}", array_label, index);
                     'a: {
                         if let Expr::Literal(element) = element {
-                            if let Ok(value) = element.clone().try_into() {
-                                if self.loop_stack.is_empty() && self.current_function.is_none() {
-                                    array_memory.push(Instruction::DEC(value).labeled(element_label));
-                                    break 'a;
-                                }
-                            }
+                            let value = self.evaluate_literal(element);
+                            array_memory.push(value.content.labeled(element_label.clone()));
+                            break 'a;
                         }
                         self.evaluate_expression(element);
                         self.add_instruction(Instruction::Store(Operand::Label(Rc::new(RefCell::new(element_label.clone())))));
@@ -325,11 +321,12 @@ impl CodeGen {
                 // create pointer
                 let array_first_element_label = format!("{}_Element{:0>4}", array_label, 0);
                 let array_ptr_label = format!("{}_Ptr", array_label);
-                array_memory.push(Instruction::ADR(Operand::Label(Rc::new(RefCell::new(array_first_element_label)))).labeled(array_ptr_label.clone()));
+                let array_ptr_instruction = Instruction::ADR(Operand::Label(Rc::new(RefCell::new(array_first_element_label)))).labeled(array_ptr_label.clone());
+                array_memory.push(array_ptr_instruction.clone());
                 // add array to memory
                 self.arrays.push(array_memory);
                 // return pointer label
-                array_ptr_label
+                array_ptr_instruction
             },
             value @ (Literal::Char(_) | Literal::Integer(_)) => {
                 let value = match value {  // TODO add arrays and strings, maybe using a string/array pool
@@ -337,13 +334,14 @@ impl CodeGen {
                     Literal::Integer(int) => int.clone(),
                     _ => unreachable!(),
                 };
-                match self.constants.get(&value) {
+                let label = match self.constants.get(&value) {
                     Some(label) => label.clone(),
                     None => self.new_constant(value),
-                }
+                };
+                Instruction::DEC(value).labeled(label)
             },
         };
-        label
+        instruction
     }
 
     pub(crate) fn update_next_label(&mut self, label: Rc<RefCell<String>>) {

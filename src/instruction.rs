@@ -1,6 +1,6 @@
 use std::{cell::RefCell, fmt::Display, rc::Rc};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Instruction {
     Clear,
     Load(Operand),
@@ -56,7 +56,7 @@ impl Display for Instruction {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Operand {
     Label(Rc<RefCell<String>>),
     Explicit(u16),  // only 12 bits are used
@@ -71,7 +71,7 @@ impl Display for Operand {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum SkipcondType {
     LessThanZero,
     EqualToZero,
@@ -88,7 +88,7 @@ impl Display for SkipcondType {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Labeled<T> {
     pub(crate) label: Rc<RefCell<String>>,
     pub(crate) content: T,
