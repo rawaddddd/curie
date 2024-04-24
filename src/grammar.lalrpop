@@ -81,6 +81,7 @@ Print: Statement = "print(" <Expr> ")" ";" => Statement::Print(<>);
 Comparison: Comparison = <left:Expr> <comparison_operator:ComparisonOperator> <right:Expr> => Comparison { left, comparison_operator, right };
 ComparisonOperator: ComparisonOperator = {
     "==" => ComparisonOperator::Eq,
+    "!=" => ComparisonOperator::Ne,
     "<" => ComparisonOperator::Lt,
     ">" => ComparisonOperator::Gt,
     "<=" => ComparisonOperator::LtEq,

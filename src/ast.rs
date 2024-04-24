@@ -49,6 +49,7 @@ impl Comparison {
     pub fn normalize(&self) -> (Expr, SkipcondType, bool) {  // convert to a comparison with 0, bool represents if the comparison is inverted (for <= and >=)
         let (skipcond_type, inverted) = match self.comparison_operator {
             ComparisonOperator::Eq => (SkipcondType::EqualToZero, false),
+            ComparisonOperator::Ne => (SkipcondType::EqualToZero, true),
             ComparisonOperator::Lt => (SkipcondType::LessThanZero, false),
             ComparisonOperator::Gt => (SkipcondType::GreaterThanZero, false),
             ComparisonOperator::LtEq => (SkipcondType::GreaterThanZero, true),
@@ -63,6 +64,7 @@ impl Comparison {
 #[derive(Clone, Debug)]
 pub(crate) enum ComparisonOperator {
     Eq,
+    Ne,
     Lt,
     Gt,
     LtEq,
