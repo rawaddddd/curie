@@ -102,7 +102,7 @@ ArrayLiteral: Vec<Expr> = {
     "[" <element:Expr> ";" <size:IntegerLiteral> "]" => vec![element; usize::try_from(size).unwrap()],
 }
 StringLiteral: Vec<Expr> = <string:r#"\"(\\.|[^"\\])*\""#> => {
-    let mut string: Vec<_> = string[1..string.len() - 1].chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
+    let mut string: Vec<_> = snailquote::unescape(&string).expect("Error parsing escaped string").chars().map(|c| Expr::Literal(Literal::Char(c))).collect();
     string.push(Expr::Literal(Literal::Integer(0)));
     string
 };
